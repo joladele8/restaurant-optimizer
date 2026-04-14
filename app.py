@@ -279,8 +279,54 @@ st.sidebar.image("https://img.icons8.com/fluency/96/restaurant.png", width=60)
 st.sidebar.title("🍽️ Staffing Optimizer")
 st.sidebar.markdown("---")
 
+# ── CSV Upload ────────────────────────────────────────────────────────────────
+st.sidebar.subheader("📂 Import Historical Data")
+st.sidebar.markdown("Upload a CSV with your past covers to auto-calibrate the model.")
+
+uploaded_file = st.sidebar.file_uploader(
+    "Drop CSV here", type=["csv"],
+    help="CSV must have a 'date' column (YYYY-MM-DD) and a 'covers' column."
+)
+
+csv_day_avgs = None
+csv_used = False
+
+if uploaded_file is not None:
+    try:
+        df_csv = pd.read_csv(uploaded_file)
+        df_csv.columns = [c.strip().lower() for c in df_csv.columns]
+
+        # Accept either a 'date' column or a 'day' column
+        if "date" in df_csv.columns and "covers" in df_csv.columns:
+            df_csv["date"] = pd.to_datetime(df_csv["date"])
+            df_csv["day"]  = df_csv["date"].dt.day_name()
+            csv_day_avgs   = df_csv.groupby("day")["covers"].mean().to_dict()
+            csv_used = True
+        elif "day" in df_csv.columns and "covers" in df_csv.columns:
+            df_csv["day"]  = df_csv["day"].str.strip().str.title()
+            csv_day_avgs   = df_csv.groupby("day")["covers"].mean().to_dict()
+            csv_used = True
+        else:
+            st.sidebar.error("CSV needs 'date' (or 'day') and 'covers' columns.")
+    except Exception as e:
+        st.sidebar.error(f"Could not read file: {e}")
+
+if csv_used:
+    friday_avg = csv_day_avgs.get("Friday", 80)
+    st.sidebar.success(f"✅ {len(df_csv)} rows loaded — using your historical averages.")
+    # Recompute day multipliers from actual data
+    max_avg = max(csv_day_avgs.values()) if csv_day_avgs else 1
+    for day in DAY_MULTIPLIERS:
+        if day in csv_day_avgs:
+            DAY_MULTIPLIERS[day] = csv_day_avgs[day] / max_avg
+    base_covers_default = int(friday_avg)
+else:
+    base_covers_default = 80
+
+st.sidebar.markdown("---")
 st.sidebar.subheader("Restaurant Profile")
-base_covers    = st.sidebar.slider("Avg covers — peak night (Fri)", 40, 150, 80, 5)
+base_covers    = st.sidebar.slider("Avg covers — peak night (Fri)", 40, 150, base_covers_default, 5,
+                                   help="Auto-filled from your CSV if uploaded.")
 avg_check      = st.sidebar.slider("Avg revenue per cover ($)", 15, 80, 35, 1)
 current_flat   = st.sidebar.slider("Your current flat server count", 2, 12, 5)
 
